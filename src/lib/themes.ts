@@ -1,6 +1,16 @@
 import type { ColorThemeId, ThemePalette } from '../types/portrait';
 
 export const THEME_PALETTES: Record<ColorThemeId, ThemePalette> = {
+  color: {
+    id: 'color',
+    label: 'True Color',
+    swatch: 'linear-gradient(135deg, #f472b6, #a855f7, #38bdf8)',
+    primaryRgb: [224, 214, 255],
+    highlightRgb: [255, 255, 255],
+    shadowRgb: [42, 34, 68],
+    glowColor: 'rgba(192, 132, 252, 0.38)',
+    accentHex: '#e9d5ff',
+  },
   mono: {
     id: 'mono',
     label: 'Silver Mono',

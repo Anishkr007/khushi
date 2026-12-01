@@ -16,7 +16,14 @@ import type {
 } from '../types/portrait';
 import { THEME_PALETTES } from '../lib/themes';
 
+const MODES: { id: CharacterMode; label: string }[] = [
+  { id: 'drone', label: 'Drone' },
+  { id: 'binary', label: '01 Binary' },
+  { id: 'ascii', label: 'ASCII' },
+];
+
 const REVEAL_EFFECTS: { id: RevealEffect; label: string }[] = [
+  { id: 'swarm', label: 'Swarm' },
   { id: 'matrix', label: 'Matrix' },
   { id: 'scanline', label: 'Scan' },
   { id: 'quantum', label: 'Quantum' },
@@ -27,6 +34,7 @@ interface ControlDockProps {
   settings: PortraitSettings;
   isCustomImage: boolean;
   onUpdateSettings: (patch: Partial<PortraitSettings>) => void;
+  onSelectMode: (mode: CharacterMode) => void;
   onSelectRevealEffect: (effect: RevealEffect) => void;
   onUploadFile: (file: File) => void;
   onResetSample: () => void;
@@ -39,6 +47,7 @@ export function ControlDock({
   settings,
   isCustomImage,
   onUpdateSettings,
+  onSelectMode,
   onSelectRevealEffect,
   onUploadFile,
   onResetSample,
@@ -47,6 +56,7 @@ export function ControlDock({
   onDownloadPng,
 }: ControlDockProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const isDrone = settings.mode === 'drone';
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -57,7 +67,7 @@ export function ControlDock({
   };
 
   return (
-    <aside className="w-full rounded-2xl border border-white/[0.08] bg-zinc-950/85 p-4 backdrop-blur-xl lg:w-[320px] lg:shrink-0 lg:p-5">
+    <aside className="w-full rounded-2xl border border-white/[0.08] bg-zinc-950/85 p-4 backdrop-blur-xl lg:w-[332px] lg:shrink-0 lg:p-5">
       <div className="mb-4 flex items-center justify-between border-b border-white/[0.06] pb-3">
         <div className="flex items-center gap-2">
           <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-400" />
@@ -65,8 +75,8 @@ export function ControlDock({
             Signal Controls
           </span>
         </div>
-        <span className="font-mono-tech text-[10px] text-zinc-600">
-          {settings.density} COLS
+        <span className="font-mono-tech text-[10px] text-zinc-500">
+          {settings.density} {isDrone ? 'NODES' : 'COLS'}
         </span>
       </div>
 
@@ -90,7 +100,7 @@ export function ControlDock({
 
         <div className="flex items-center justify-between px-0.5">
           <span className="font-mono-tech text-[10px] text-zinc-500">
-            or drag & drop onto canvas
+            or drag & drop onto sky canvas
           </span>
           {isCustomImage && (
             <button
@@ -104,27 +114,27 @@ export function ControlDock({
         </div>
       </div>
 
-      {/* Character Mode & Theme */}
+      {/* Mode, Color Palette & Arrival Effect */}
       <div className="mb-5 grid grid-cols-1 gap-4">
         <div>
           <label className="font-mono-tech mb-1.5 block text-[10px] tracking-[0.18em] text-zinc-400 uppercase">
-            Encoding Mode
+            Display Style
           </label>
-          <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-white/[0.06] bg-black/60 p-1">
-            {(['binary', 'ascii'] as CharacterMode[]).map((mode) => {
-              const active = settings.mode === mode;
+          <div className="grid grid-cols-3 gap-1 rounded-xl border border-white/[0.06] bg-black/60 p-1">
+            {MODES.map((m) => {
+              const active = settings.mode === m.id;
               return (
                 <button
-                  key={mode}
+                  key={m.id}
                   type="button"
-                  onClick={() => onUpdateSettings({ mode })}
-                  className={`rounded-lg py-1.5 font-mono-tech text-[11px] tracking-wider uppercase transition ${
+                  onClick={() => onSelectMode(m.id)}
+                  className={`rounded-lg py-1.5 font-mono-tech text-[10px] tracking-wider uppercase transition ${
                     active
                       ? 'bg-white text-black font-semibold shadow-sm'
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
-                  {mode === 'binary' ? '01 Binary' : 'ASCII'}
+                  {m.label}
                 </button>
               );
             })}
@@ -133,41 +143,50 @@ export function ControlDock({
 
         <div>
           <label className="font-mono-tech mb-1.5 block text-[10px] tracking-[0.18em] text-zinc-400 uppercase">
-            Phosphor Theme
+            Pixel Palette
           </label>
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-4 gap-1.5">
             {(Object.keys(THEME_PALETTES) as ColorThemeId[]).map((themeId) => {
               const palette = THEME_PALETTES[themeId];
               const active = settings.theme === themeId;
+              const shortLabel =
+                themeId === 'color'
+                  ? 'Color'
+                  : themeId === 'mono'
+                    ? 'Mono'
+                    : themeId === 'green'
+                      ? 'Green'
+                      : 'Blue';
               return (
                 <button
                   key={themeId}
                   type="button"
                   onClick={() => onUpdateSettings({ theme: themeId })}
-                  className={`flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 font-mono-tech text-[10px] tracking-wide transition ${
+                  className={`flex items-center justify-center gap-1.5 rounded-lg border px-1.5 py-1.5 font-mono-tech text-[10px] tracking-wide transition ${
                     active
                       ? 'border-white/40 bg-white/10 text-white'
                       : 'border-white/[0.06] bg-black/40 text-zinc-500 hover:border-white/15 hover:text-zinc-300'
                   }`}
                 >
                   <span
-                    className="h-2 w-2 rounded-full"
+                    className="h-2 w-2 shrink-0 rounded-full"
                     style={{
-                      backgroundColor: palette.swatch,
-                      boxShadow: active ? `0 0 8px ${palette.swatch}` : 'none',
+                      background: palette.swatch,
+                      boxShadow: active ? `0 0 8px ${palette.accentHex}` : 'none',
                     }}
                   />
-                  <span>{themeId === 'mono' ? 'Mono' : themeId === 'green' ? 'Green' : 'Blue'}</span>
+                  <span>{shortLabel}</span>
                 </button>
               );
             })}
           </div>
         </div>
+
         <div>
           <label className="font-mono-tech mb-1.5 block text-[10px] tracking-[0.18em] text-zinc-400 uppercase">
             Arrival Effect
           </label>
-          <div className="grid grid-cols-4 gap-1">
+          <div className="grid grid-cols-5 gap-1">
             {REVEAL_EFFECTS.map((ef) => {
               const active = settings.revealEffect === ef.id;
               return (
@@ -175,7 +194,7 @@ export function ControlDock({
                   key={ef.id}
                   type="button"
                   onClick={() => onSelectRevealEffect(ef.id)}
-                  className={`rounded-lg border py-1.5 font-mono-tech text-[10px] tracking-wide transition ${
+                  className={`rounded-lg border py-1.5 font-mono-tech text-[9px] tracking-wide transition ${
                     active
                       ? 'border-white/40 bg-white/10 text-white'
                       : 'border-white/[0.06] bg-black/40 text-zinc-500 hover:border-white/15 hover:text-zinc-300'
@@ -192,10 +211,10 @@ export function ControlDock({
       {/* Sliders */}
       <div className="mb-5 space-y-3.5">
         <SliderRow
-          label="Character Density"
+          label={isDrone ? 'Swarm Density' : 'Character Density'}
           valueLabel={`${settings.density}`}
-          min={60}
-          max={230}
+          min={45}
+          max={220}
           step={5}
           value={settings.density}
           onChange={(v) => onUpdateSettings({ density: v })}
@@ -219,7 +238,7 @@ export function ControlDock({
           onChange={(v) => onUpdateSettings({ contrast: v })}
         />
         <SliderRow
-          label="Animation Speed"
+          label="Flight / Reveal Speed"
           valueLabel={settings.animationSpeed === 0 ? 'Static' : `${settings.animationSpeed.toFixed(1)}x`}
           min={0}
           max={3}
@@ -241,7 +260,7 @@ export function ControlDock({
           }`}
         >
           <Monitor className="h-3 w-3" />
-          CRT Glow
+          {isDrone ? 'LED Glow' : 'CRT Glow'}
         </button>
         <button
           type="button"
@@ -255,7 +274,7 @@ export function ControlDock({
           }`}
         >
           <Sparkles className="h-3 w-3" />
-          Flicker
+          {isDrone ? 'Twinkle' : 'Flicker'}
         </button>
       </div>
 

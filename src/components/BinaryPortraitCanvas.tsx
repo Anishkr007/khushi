@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { PortraitGrid, PortraitSettings } from '../types/portrait';
 import {
   computeCanvasBox,
-  getBucketColor,
+  getCellFillCss,
+  getCellRgb,
   renderStaticPortraitToCanvas,
 } from '../lib/binaryEngine';
 import { THEME_PALETTES } from '../lib/themes';
@@ -10,15 +11,20 @@ import { THEME_PALETTES } from '../lib/themes';
 interface BinaryPortraitCanvasProps {
   grid: PortraitGrid | null;
   settings: PortraitSettings;
-  revealKey: number; // Increment to replay the gradual binary reveal
+  revealKey: number;
   isFullscreen: boolean;
   onRevealComplete: () => void;
   onFileDrop: (file: File) => void;
 }
 
-function colHash(x: number): number {
-  const n = Math.sin(x * 78.233 + 19.13) * 43758.5453;
+function hashSeed(i: number, salt: number): number {
+  const n = Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453;
   return n - Math.floor(n);
+}
+
+function easeOutCubic(t: number): number {
+  const inv = 1 - t;
+  return 1 - inv * inv * inv;
 }
 
 export function BinaryPortraitCanvas({
@@ -63,7 +69,7 @@ export function BinaryPortraitCanvas({
     return () => window.removeEventListener('resize', updateSize);
   }, [grid, isFullscreen]);
 
-  // Build cached offscreen static portrait whenever grid, theme, CRT glow, or size changes
+  // Build cached offscreen static portrait whenever grid, theme, glow, or size changes
   useEffect(() => {
     if (!grid) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -81,14 +87,13 @@ export function BinaryPortraitCanvas({
     );
   }, [grid, settings.theme, settings.crtEffects, boxSize]);
 
-  // Reset reveal completion state only when revealKey increments
   useEffect(() => {
     if (lastRevealKeyRef.current !== revealKey) {
       revealCompletedRef.current = false;
     }
   }, [revealKey]);
 
-  // Main 60fps animation loop: handles cinematic arrival reveal + subtle CRT character flicker
+  // Main 60fps animation loop: handles Drone Swarm Flight / Matrix / Scan / Quantum / Radial + Twinkle
   useEffect(() => {
     const canvas = canvasRef.current;
     const baseCanvas = baseCanvasRef.current;
@@ -102,39 +107,74 @@ export function BinaryPortraitCanvas({
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
 
-    const { cols, rows, cells } = grid;
+    const { cols, rows, cells, mode } = grid;
     const cellW = width / cols;
     const cellH = height / rows;
     const fontSize = Math.max(4.5, cellH * 1.06);
     const theme = THEME_PALETTES[settings.theme];
     const effect = settings.revealEffect;
+    const isDrone = mode === 'drone';
 
-    // Precompute per-column parameters for Matrix Rain Cascade
+    // Precompute per-column parameters for Matrix Rain
     const colStart = new Float32Array(cols);
     const colSpeed = new Float32Array(cols);
     for (let x = 0; x < cols; x++) {
-      // Staggered organic wave + deterministic jitter
       const wave = (Math.sin(x * 0.14) * 0.5 + 0.5) * 0.12;
-      colStart[x] = wave + colHash(x) * 0.22;
-      colSpeed[x] = 0.9 + colHash(x + 97) * 0.35;
+      colStart[x] = wave + hashSeed(x, 11) * 0.22;
+      colSpeed[x] = 0.9 + hashSeed(x, 97) * 0.35;
     }
 
-    // Precompute radial distance for Radial Bloom
     const centerX = cols * 0.46;
     const centerY = rows * 0.4;
-    const maxDist = Math.hypot(Math.max(centerX, cols - centerX), Math.max(centerY, rows - centerY)) || 1;
+    const maxDist =
+      Math.hypot(Math.max(centerX, cols - centerX), Math.max(centerY, rows - centerY)) || 1;
 
-    // Collect indices of non-empty cells for fast flickering & scrambling
+    // Collect active non-empty cell indices
     const activeIndices: number[] = [];
     for (let i = 0; i < cells.length; i++) {
-      if (cells[i].bucket > 0 && cells[i].baseChar !== ' ') {
+      if (cells[i].bucket > 0) {
         activeIndices.push(i);
+      }
+    }
+
+    // Precompute Swarm Flight Bezier trajectories for active nodes
+    const activeCount = activeIndices.length;
+    const swarmStartX = new Float32Array(activeCount);
+    const swarmStartY = new Float32Array(activeCount);
+    const swarmCtrlX = new Float32Array(activeCount);
+    const swarmCtrlY = new Float32Array(activeCount);
+    const swarmDelay = new Float32Array(activeCount);
+
+    if (effect === 'swarm') {
+      for (let k = 0; k < activeCount; k++) {
+        const idx = activeIndices[k];
+        const x = idx % cols;
+        const y = (idx / cols) | 0;
+        const tx = (x + 0.5) * cellW;
+        const ty = (y + 0.5) * cellH;
+
+        const h1 = hashSeed(idx, 1);
+        const h2 = hashSeed(idx, 2);
+        const h3 = hashSeed(idx, 3);
+
+        // Drones launch from scattered ground / night-sky formation & swirl into portrait
+        const sx = width * (0.04 + h1 * 0.92);
+        const sy = h2 > 0.35 ? height * (0.94 + h3 * 0.1) : height * (0.05 + h2 * 0.85);
+        const swirl = (h3 - 0.5) * width * 0.55;
+        const cx = (sx + tx) * 0.5 + swirl;
+        const cy = Math.min(sy, ty) - height * (0.06 + h1 * 0.18);
+
+        swarmStartX[k] = sx;
+        swarmStartY[k] = sy;
+        swarmCtrlX[k] = cx;
+        swarmCtrlY[k] = cy;
+        swarmDelay[k] = h2 * 0.24;
       }
     }
 
     const flickerMap = new Map<number, { ttl: number; flip: boolean; bright: boolean }>();
 
-    // Offscreen incremental reveal buffer
+    // Offscreen incremental reveal buffer for non-swarm reveal effects
     const revealBuffer = document.createElement('canvas');
     revealBuffer.width = canvas.width;
     revealBuffer.height = canvas.height;
@@ -162,16 +202,42 @@ export function BinaryPortraitCanvas({
       onRevealCompleteRef.current();
     }
 
+    const drawNode = (
+      targetCtx: CanvasRenderingContext2D,
+      idx: number,
+      px: number,
+      py: number,
+      alphaScale = 1,
+      useAlt = false
+    ) => {
+      const cell = cells[idx];
+      if (isDrone) {
+        const [r, g, b] = getCellRgb(cell, theme);
+        const coreR = Math.max(0.9, cellW * (0.21 + cell.lum * 0.22));
+        const a = Math.min(1, alphaScale);
+        // Outer glow halo + crisp LED dot
+        targetCtx.fillStyle = `rgba(${r},${g},${b},${(0.24 * a).toFixed(2)})`;
+        targetCtx.fillRect(px - coreR * 1.6, py - coreR * 1.6, coreR * 3.2, coreR * 3.2);
+        targetCtx.fillStyle = `rgba(${r},${g},${b},${a.toFixed(2)})`;
+        targetCtx.beginPath();
+        targetCtx.arc(px, py, coreR, 0, Math.PI * 2);
+        targetCtx.fill();
+      } else {
+        targetCtx.font = `${cell.weight} ${fontSize.toFixed(2)}px "JetBrains Mono", monospace`;
+        targetCtx.fillStyle = getCellFillCss(cell, theme, alphaScale);
+        targetCtx.fillText(useAlt ? cell.altChar : cell.baseChar, px, py);
+      }
+    };
+
     const renderFrame = (now: number) => {
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
-      // Advance reveal progress (~3.0 seconds at 1x speed)
       if (progress < 1) {
         const speedMult = Math.max(0.25, settings.animationSpeed);
-        progress = Math.min(1, progress + dt * 0.34 * speedMult);
+        progress = Math.min(1, progress + dt * 0.32 * speedMult);
 
-        if (rCtx) {
+        if (effect !== 'swarm' && rCtx) {
           let lastWeight = -1;
           for (let i = 0; i < cells.length; i++) {
             if (drawnMask[i]) continue;
@@ -191,19 +257,33 @@ export function BinaryPortraitCanvas({
               const distNorm = Math.hypot(x - centerX, y - centerY) / maxDist;
               unlocked = distNorm <= progress * 1.05;
             } else {
-              // quantum
               unlocked = cell.phase <= progress;
             }
 
             if (unlocked) {
               drawnMask[i] = 1;
-              if (cell.bucket > 0 && cell.baseChar !== ' ') {
-                if (cell.weight !== lastWeight) {
-                  lastWeight = cell.weight;
-                  rCtx.font = `${cell.weight} ${fontSize.toFixed(2)}px "JetBrains Mono", monospace`;
+              if (cell.bucket > 0) {
+                const px = (x + 0.5) * cellW;
+                const py = (y + 0.5) * cellH;
+                if (isDrone) {
+                  const [r, g, b] = getCellRgb(cell, theme);
+                  const coreR = Math.max(0.9, cellW * (0.21 + cell.lum * 0.22));
+                  rCtx.fillStyle = `rgba(${r},${g},${b},${(0.16 + cell.lum * 0.16).toFixed(2)})`;
+                  rCtx.beginPath();
+                  rCtx.arc(px, py, coreR * 2.0, 0, Math.PI * 2);
+                  rCtx.fill();
+                  rCtx.fillStyle = `rgb(${r},${g},${b})`;
+                  rCtx.beginPath();
+                  rCtx.arc(px, py, coreR, 0, Math.PI * 2);
+                  rCtx.fill();
+                } else if (cell.baseChar !== ' ') {
+                  if (cell.weight !== lastWeight) {
+                    lastWeight = cell.weight;
+                    rCtx.font = `${cell.weight} ${fontSize.toFixed(2)}px "JetBrains Mono", monospace`;
+                  }
+                  rCtx.fillStyle = getCellFillCss(cell, theme);
+                  rCtx.fillText(cell.baseChar, px, py);
                 }
-                rCtx.fillStyle = getBucketColor(cell.bucket, theme);
-                rCtx.fillText(cell.baseChar, (x + 0.5) * cellW, (y + 0.5) * cellH);
               }
             }
           }
@@ -211,118 +291,169 @@ export function BinaryPortraitCanvas({
 
         if (progress >= 1 && !revealCompletedRef.current) {
           revealCompletedRef.current = true;
-          lockFlash = 0.32;
+          lockFlash = 0.3;
           onRevealCompleteRef.current();
         }
       } else if (lockFlash > 0) {
         lockFlash = Math.max(0, lockFlash - dt * 0.55);
       }
 
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      if (progress < 1) {
-        ctx.drawImage(revealBuffer, 0, 0);
+      // Frame rendering
+      if (progress < 1 && effect === 'swarm') {
+        // Render full 2D quadratic Bezier Swarm Flight in night sky
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, width, height);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        const dotSize = Math.max(1.5, cellW * 0.55);
+        const haloSize = dotSize * 2.1;
+
+        for (let k = 0; k < activeCount; k++) {
+          const idx = activeIndices[k];
+          const cell = cells[idx];
+          const x = idx % cols;
+          const y = (idx / cols) | 0;
+          const tx = (x + 0.5) * cellW;
+          const ty = (y + 0.5) * cellH;
+
+          const delay = swarmDelay[k];
+          const rawT = Math.max(0, Math.min(1, (progress - delay) / (1 - delay)));
+          const t = easeOutCubic(rawT);
+          const invT = 1 - t;
+
+          const sx = swarmStartX[k];
+          const sy = swarmStartY[k];
+          const cx = swarmCtrlX[k];
+          const cy = swarmCtrlY[k];
+
+          const px = invT * invT * sx + 2 * invT * t * cx + t * t * tx;
+          const py = invT * invT * sy + 2 * invT * t * cy + t * t * ty;
+
+          const [r, g, b] = getCellRgb(cell, theme);
+
+          if (isDrone) {
+            // Subtle flight motion streak while airborne
+            if (rawT > 0.04 && rawT < 0.96) {
+              const prevT = easeOutCubic(Math.max(0, rawT - 0.06));
+              const pInv = 1 - prevT;
+              const prevX = pInv * pInv * sx + 2 * pInv * prevT * cx + prevT * prevT * tx;
+              const prevY = pInv * pInv * sy + 2 * pInv * prevT * cy + prevT * prevT * ty;
+
+              ctx.strokeStyle = `rgba(${r},${g},${b},0.22)`;
+              ctx.lineWidth = Math.max(1, dotSize * 0.55);
+              ctx.beginPath();
+              ctx.moveTo(prevX, prevY);
+              ctx.lineTo(px, py);
+              ctx.stroke();
+            }
+
+            // Soft LED glow + drone core (fast fillRect during 10k-node flight for 60fps)
+            ctx.fillStyle = `rgba(${r},${g},${b},0.22)`;
+            ctx.fillRect(px - haloSize * 0.5, py - haloSize * 0.5, haloSize, haloSize);
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+            ctx.fillRect(px - dotSize * 0.5, py - dotSize * 0.5, dotSize, dotSize);
+          } else {
+            ctx.font = `${cell.weight} ${fontSize.toFixed(2)}px "JetBrains Mono", monospace`;
+            ctx.fillStyle = `rgba(${r},${g},${b},${(0.45 + rawT * 0.55).toFixed(2)})`;
+            ctx.fillText(rawT > 0.85 ? cell.baseChar : cell.altChar, px, py);
+          }
+        }
       } else {
-        ctx.drawImage(baseCanvas, 0, 0);
-      }
-
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-
-      // Render dynamic arrival effect overlays during reveal
-      if (progress < 1) {
-        if (effect === 'matrix') {
-          const trailLen = 11;
-          ctx.font = `600 ${fontSize.toFixed(2)}px "JetBrains Mono", monospace`;
-
-          for (let x = 0; x < cols; x++) {
-            const localT = (progress - colStart[x]) / 0.66;
-            if (localT <= 0) continue;
-            const headRow = localT * (rows + 8) * colSpeed[x];
-            if (headRow > rows + trailLen) continue;
-
-            // Draw glowing falling matrix rain tail behind/at the stream head
-            const headInt = Math.floor(headRow);
-            for (let t = 0; t < trailLen; t++) {
-              const ry = headInt - t;
-              if (ry < 0 || ry >= rows) continue;
-              const fade = 1 - t / trailLen;
-              const px = (x + 0.5) * cellW;
-              const py = (ry + 0.5) * cellH;
-
-              if (t === 0) {
-                ctx.fillStyle = `rgba(${theme.highlightRgb.join(',')}, 0.96)`;
-              } else {
-                ctx.fillStyle = `rgba(${theme.primaryRgb.join(',')}, ${(fade * 0.65).toFixed(2)})`;
-              }
-              const glyph =
-                settings.mode === 'binary'
-                  ? Math.random() > 0.5
-                    ? '1'
-                    : '0'
-                  : cells[ry * cols + x]?.altChar || '1';
-              ctx.fillText(glyph, px, py);
-            }
-          }
-        } else if (effect === 'scanline') {
-          const beamRow = progress * (rows + 2);
-          const beamY = beamRow * cellH;
-
-          // Subtle luminous horizontal laser beam
-          const grad = ctx.createLinearGradient(0, beamY - cellH * 3, 0, beamY + cellH * 1.5);
-          grad.addColorStop(0, 'rgba(0,0,0,0)');
-          grad.addColorStop(0.7, `rgba(${theme.primaryRgb.join(',')}, 0.28)`);
-          grad.addColorStop(0.92, `rgba(${theme.highlightRgb.join(',')}, 0.85)`);
-          grad.addColorStop(1, 'rgba(0,0,0,0)');
-          ctx.fillStyle = grad;
-          ctx.fillRect(0, beamY - cellH * 3, width, cellH * 4.5);
-
-          // Pre-decode scramble band ahead of scanline
-          ctx.font = `400 ${fontSize.toFixed(2)}px "JetBrains Mono", monospace`;
-          const startR = Math.max(0, Math.floor(beamRow));
-          const endR = Math.min(rows - 1, startR + 5);
-          for (let ry = startR; ry <= endR; ry++) {
-            const alpha = (1 - (ry - startR) / 6) * 0.32;
-            ctx.fillStyle = `rgba(${theme.primaryRgb.join(',')}, ${alpha.toFixed(2)})`;
-            for (let x = 0; x < cols; x += 2) {
-              const c = cells[ry * cols + x];
-              if (c && c.bucket > 0) {
-                ctx.fillText(Math.random() > 0.5 ? '0' : '1', (x + 0.5) * cellW, (ry + 0.5) * cellH);
-              }
-            }
-          }
-        } else if (effect === 'radial') {
-          const curR = progress * 1.05;
-          const ringWidth = 0.06;
-          ctx.font = `600 ${fontSize.toFixed(2)}px "JetBrains Mono", monospace`;
-          ctx.fillStyle = `rgba(${theme.highlightRgb.join(',')}, 0.9)`;
-          for (let i = 0; i < activeIndices.length; i += 2) {
-            const idx = activeIndices[i];
-            const x = idx % cols;
-            const y = (idx / cols) | 0;
-            const distNorm = Math.hypot(x - centerX, y - centerY) / maxDist;
-            if (distNorm <= curR && distNorm >= curR - ringWidth) {
-              ctx.fillText(
-                Math.random() > 0.5 ? cells[idx].altChar : cells[idx].baseChar,
-                (x + 0.5) * cellW,
-                (y + 0.5) * cellH
-              );
-            }
-          }
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        if (progress < 1) {
+          ctx.drawImage(revealBuffer, 0, 0);
         } else {
-          // quantum bit-scramble pre-lock shimmer
-          ctx.font = `500 ${fontSize.toFixed(2)}px "JetBrains Mono", monospace`;
-          for (let i = 0; i < activeIndices.length; i += 3) {
-            const idx = activeIndices[i];
-            const cell = cells[idx];
-            const x = idx % cols;
-            const y = (idx / cols) | 0;
-            if (cell.phase > progress && cell.phase < progress + 0.24) {
-              ctx.fillStyle = `rgba(${theme.primaryRgb.join(',')}, 0.28)`;
-              ctx.fillText(Math.random() > 0.5 ? '1' : '0', (x + 0.5) * cellW, (y + 0.5) * cellH);
-            } else if (cell.phase <= progress && cell.phase >= progress - 0.045) {
-              ctx.fillStyle = `rgba(${theme.highlightRgb.join(',')}, 0.95)`;
-              ctx.fillText(cell.baseChar, (x + 0.5) * cellW, (y + 0.5) * cellH);
+          ctx.drawImage(baseCanvas, 0, 0);
+        }
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        // Arrival overlay effects for non-swarm modes
+        if (progress < 1) {
+          if (effect === 'matrix') {
+            const trailLen = 11;
+            ctx.font = `600 ${fontSize.toFixed(2)}px "JetBrains Mono", monospace`;
+
+            for (let x = 0; x < cols; x++) {
+              const localT = (progress - colStart[x]) / 0.66;
+              if (localT <= 0) continue;
+              const headRow = localT * (rows + 8) * colSpeed[x];
+              if (headRow > rows + trailLen) continue;
+
+              const headInt = Math.floor(headRow);
+              for (let t = 0; t < trailLen; t++) {
+                const ry = headInt - t;
+                if (ry < 0 || ry >= rows) continue;
+                const fade = 1 - t / trailLen;
+                const px = (x + 0.5) * cellW;
+                const py = (ry + 0.5) * cellH;
+                const cell = cells[ry * cols + x];
+                const [cr, cg, cb] =
+                  theme.id === 'color' && cell && cell.bucket > 0
+                    ? getCellRgb(cell, theme)
+                    : theme.primaryRgb;
+
+                if (t === 0) {
+                  ctx.fillStyle = `rgba(${theme.highlightRgb.join(',')}, 0.96)`;
+                } else {
+                  ctx.fillStyle = `rgba(${cr},${cg},${cb},${(fade * 0.65).toFixed(2)})`;
+                }
+
+                if (isDrone) {
+                  const r = Math.max(1.2, cellW * 0.36);
+                  ctx.beginPath();
+                  ctx.arc(px, py, r, 0, Math.PI * 2);
+                  ctx.fill();
+                } else {
+                  const glyph =
+                    mode === 'binary'
+                      ? Math.random() > 0.5
+                        ? '1'
+                        : '0'
+                      : cell?.altChar || '1';
+                  ctx.fillText(glyph, px, py);
+                }
+              }
+            }
+          } else if (effect === 'scanline') {
+            const beamRow = progress * (rows + 2);
+            const beamY = beamRow * cellH;
+
+            const grad = ctx.createLinearGradient(0, beamY - cellH * 3, 0, beamY + cellH * 1.5);
+            grad.addColorStop(0, 'rgba(0,0,0,0)');
+            grad.addColorStop(0.7, `rgba(${theme.primaryRgb.join(',')}, 0.28)`);
+            grad.addColorStop(0.92, `rgba(${theme.highlightRgb.join(',')}, 0.85)`);
+            grad.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, beamY - cellH * 3, width, cellH * 4.5);
+          } else if (effect === 'radial') {
+            const curR = progress * 1.05;
+            const ringWidth = 0.06;
+            for (let i = 0; i < activeCount; i += 2) {
+              const idx = activeIndices[i];
+              const x = idx % cols;
+              const y = (idx / cols) | 0;
+              const distNorm = Math.hypot(x - centerX, y - centerY) / maxDist;
+              if (distNorm <= curR && distNorm >= curR - ringWidth) {
+                drawNode(ctx, idx, (x + 0.5) * cellW, (y + 0.5) * cellH, 1.25, true);
+              }
+            }
+          } else {
+            // quantum
+            for (let i = 0; i < activeCount; i += 3) {
+              const idx = activeIndices[i];
+              const cell = cells[idx];
+              const x = idx % cols;
+              const y = (idx / cols) | 0;
+              if (cell.phase > progress && cell.phase < progress + 0.22) {
+                drawNode(ctx, idx, (x + 0.5) * cellW, (y + 0.5) * cellH, 0.35, true);
+              } else if (cell.phase <= progress && cell.phase >= progress - 0.045) {
+                drawNode(ctx, idx, (x + 0.5) * cellW, (y + 0.5) * cellH, 1.3, false);
+              }
             }
           }
         }
@@ -332,56 +463,60 @@ export function BinaryPortraitCanvas({
       if (lockFlash > 0) {
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        ctx.fillStyle = `rgba(${theme.highlightRgb.join(',')}, ${(lockFlash * 0.22).toFixed(3)})`;
+        ctx.fillStyle = `rgba(${theme.highlightRgb.join(',')}, ${(lockFlash * 0.18).toFixed(3)})`;
         ctx.fillRect(0, 0, width, height);
         ctx.restore();
       }
 
-      // Subtle random character flickering & blinking after/during reveal
-      if (settings.flickerIntensity > 0 && settings.animationSpeed > 0 && activeIndices.length > 0) {
+      // Subtle random LED twinkling / character flickering once locked in
+      if (
+        progress >= 1 &&
+        settings.flickerIntensity > 0 &&
+        settings.animationSpeed > 0 &&
+        activeCount > 0
+      ) {
         const spawnCount = Math.max(
           2,
-          Math.round(activeIndices.length * 0.0022 * settings.flickerIntensity * settings.animationSpeed)
+          Math.round(activeCount * 0.0028 * settings.flickerIntensity * settings.animationSpeed)
         );
 
         for (let s = 0; s < spawnCount; s++) {
-          const pick = activeIndices[(Math.random() * activeIndices.length) | 0];
-          const cell = cells[pick];
-          if (progress >= 1 || drawnMask[pick]) {
-            flickerMap.set(pick, {
-              ttl: 4 + ((Math.random() * 10) | 0),
-              flip: Math.random() > 0.35,
-              bright: Math.random() > 0.45,
-            });
-          } else if (cell.bucket > 0 && progress > 0.5 && effect === 'quantum') {
-            // noop
-          }
+          const pick = activeIndices[(Math.random() * activeCount) | 0];
+          flickerMap.set(pick, {
+            ttl: 5 + ((Math.random() * 11) | 0),
+            flip: Math.random() > 0.35,
+            bright: Math.random() > 0.4,
+          });
         }
 
         for (const [idx, state] of flickerMap.entries()) {
           const cell = cells[idx];
           const x = idx % cols;
           const y = (idx / cols) | 0;
-          const px = x * cellW;
-          const py = y * cellH;
+          const px = (x + 0.5) * cellW;
+          const py = (y + 0.5) * cellH;
 
-          ctx.fillStyle = '#000000';
-          ctx.fillRect(px, py, cellW + 0.5, cellH + 0.5);
-
-          ctx.font = `${cell.weight} ${fontSize.toFixed(2)}px "JetBrains Mono", monospace`;
-          if (state.bright) {
-            const boostedBucket = Math.min(23, cell.bucket + 5);
-            ctx.fillStyle = getBucketColor(boostedBucket, theme);
+          if (isDrone) {
+            const [r, g, b] = getCellRgb(cell, theme);
+            const coreR = Math.max(0.9, cellW * (0.21 + cell.lum * 0.22));
+            if (state.bright) {
+              ctx.fillStyle = `rgba(255,255,255,0.45)`;
+              ctx.beginPath();
+              ctx.arc(px, py, coreR * 0.7, 0, Math.PI * 2);
+              ctx.fill();
+            } else {
+              ctx.fillStyle = '#000000';
+              ctx.fillRect(x * cellW, y * cellH, cellW + 0.5, cellH + 0.5);
+              ctx.fillStyle = `rgba(${r},${g},${b},0.45)`;
+              ctx.beginPath();
+              ctx.arc(px, py, coreR * 0.85, 0, Math.PI * 2);
+              ctx.fill();
+            }
           } else {
-            const dimBucket = Math.max(1, cell.bucket - 5);
-            ctx.fillStyle = getBucketColor(dimBucket, theme);
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(x * cellW, y * cellH, cellW + 0.5, cellH + 0.5);
+            drawNode(ctx, idx, px, py, state.bright ? 1.25 : 0.45, state.flip);
           }
-
-          ctx.fillText(
-            state.flip ? cell.altChar : cell.baseChar,
-            (x + 0.5) * cellW,
-            (y + 0.5) * cellH
-          );
 
           state.ttl -= 1;
           if (state.ttl <= 0) {
@@ -407,6 +542,7 @@ export function BinaryPortraitCanvas({
   ]);
 
   const theme = THEME_PALETTES[settings.theme];
+  const isDroneMode = settings.mode === 'drone';
 
   return (
     <div
@@ -431,7 +567,7 @@ export function BinaryPortraitCanvas({
           width: boxSize.width,
           height: boxSize.height,
           boxShadow: settings.crtEffects
-            ? `0 0 60px -15px ${theme.glowColor}, inset 0 0 28px rgba(0,0,0,0.9)`
+            ? `0 0 65px -15px ${theme.glowColor}, inset 0 0 28px rgba(0,0,0,0.9)`
             : '0 20px 60px rgba(0,0,0,0.9)',
         }}
         className={`relative overflow-hidden rounded-lg border bg-black transition-all duration-300 ${
@@ -446,11 +582,13 @@ export function BinaryPortraitCanvas({
           className="block select-none"
         />
 
-        {/* Subtle CRT monitor overlays */}
+        {/* Subtle CRT scanlines (for terminal modes) & night-sky vignette */}
         {settings.crtEffects && (
           <>
-            <div className="crt-scanlines pointer-events-none absolute inset-0 opacity-35" />
-            <div className="crt-vignette pointer-events-none absolute inset-0 opacity-75" />
+            {!isDroneMode && (
+              <div className="crt-scanlines pointer-events-none absolute inset-0 opacity-35" />
+            )}
+            <div className="crt-vignette pointer-events-none absolute inset-0 opacity-70" />
           </>
         )}
 
@@ -458,7 +596,7 @@ export function BinaryPortraitCanvas({
         {isDragOver && (
           <div className="font-mono-tech absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/80 backdrop-blur-xs">
             <span className="text-xs tracking-[0.25em] text-white uppercase">
-              Drop photograph to encode
+              Drop photograph to launch
             </span>
             <span className="mt-2 text-[11px] text-zinc-400">
               Processed locally in your browser

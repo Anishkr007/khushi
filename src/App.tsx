@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Minimize2, Play, Terminal } from 'lucide-react';
-import type { PortraitGrid, PortraitSettings, RevealEffect } from './types/portrait';
+import { Minimize2, Play, Sparkles } from 'lucide-react';
+import type {
+  CharacterMode,
+  PortraitGrid,
+  PortraitSettings,
+  RevealEffect,
+} from './types/portrait';
 import {
   buildPortraitGrid,
   exportPortraitPng,
@@ -15,12 +20,12 @@ import { ControlDock } from './components/ControlDock';
 const DEFAULT_IMAGE_URL = '/default-portrait.jpg';
 
 const INITIAL_SETTINGS: PortraitSettings = {
-  density: 155,
-  brightness: -2,
-  contrast: 1.24,
-  mode: 'binary',
-  theme: 'mono',
-  revealEffect: 'matrix',
+  density: 95,
+  brightness: 0,
+  contrast: 1.18,
+  mode: 'drone',
+  theme: 'color',
+  revealEffect: 'swarm',
   animationSpeed: 1,
   crtEffects: true,
   flickerIntensity: 0.7,
@@ -37,13 +42,12 @@ export function App() {
   const [romanticMsg, setRomanticMsg] = useState(
     'In a universe of endless noise, every signal still traces back to you.'
   );
-  const [romanticSub, setRomanticSub] = useState('01 // ENCRYPTED MEMORY');
+  const [romanticSub, setRomanticSub] = useState('01 // AERIAL SWARM MEMORY');
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const objectUrlRef = useRef<string | null>(null);
 
-  // Load default reference portrait on mount
   const loadFromUrl = useCallback(async (url: string, custom: boolean) => {
     try {
       setUploadError(null);
@@ -90,7 +94,6 @@ export function App() {
     loadFromUrl(DEFAULT_IMAGE_URL, false);
   }, [loadFromUrl]);
 
-  // Recompute binary/ASCII grid synchronously when image or tonal settings change
   const grid: PortraitGrid | null = useMemo(() => {
     if (!loadedImage) return null;
     return buildPortraitGrid(loadedImage, {
@@ -109,6 +112,18 @@ export function App() {
 
   const handleUpdateSettings = useCallback((patch: Partial<PortraitSettings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleSelectMode = useCallback((mode: CharacterMode) => {
+    setSettings((prev) => {
+      let nextDensity = prev.density;
+      if (mode === 'drone' && prev.density > 130) {
+        nextDensity = 95;
+      } else if (mode !== 'drone' && prev.density < 115) {
+        nextDensity = 150;
+      }
+      return { ...prev, mode, density: nextDensity };
+    });
   }, []);
 
   const handleReplayReveal = useCallback(() => {
@@ -136,7 +151,7 @@ export function App() {
           await stageRef.current.requestFullscreen();
         }
       } catch {
-        // Viewport overlay fullscreen still works cleanly if browser blocks native FS
+        // Viewport overlay fallback handles fullscreen cleanly
       }
     } else {
       setIsFullscreen(false);
@@ -150,7 +165,6 @@ export function App() {
     }
   }, [isFullscreen]);
 
-  // Sync native fullscreen exits (e.g. Esc key)
   useEffect(() => {
     const onFsChange = () => {
       if (!document.fullscreenElement) {
@@ -177,7 +191,6 @@ export function App() {
 
   return (
     <div className="relative min-h-screen bg-black text-zinc-100">
-      {/* Romantic Terminal Intro Overlay */}
       <AnimatePresence>
         {showIntro && (
           <RomanticIntro
@@ -190,19 +203,18 @@ export function App() {
         )}
       </AnimatePresence>
 
-      {/* Top Minimalist Header */}
       {!isFullscreen && (
         <header className="mx-auto flex w-full max-w-[1360px] items-center justify-between px-5 pt-5 pb-3 sm:px-8">
           <div className="flex items-center gap-2.5">
             <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-zinc-950">
-              <Terminal className="h-3.5 w-3.5 text-zinc-200" />
+              <Sparkles className="h-3.5 w-3.5 text-zinc-200" />
             </div>
             <div>
               <h1 className="font-mono-tech text-xs font-medium tracking-[0.22em] text-zinc-100 uppercase">
-                Binary Portrait
+                Drone &amp; Binary Portrait
               </h1>
               <p className="font-mono-tech hidden text-[10px] tracking-[0.14em] text-zinc-500 sm:block">
-                LOCAL CRT SIGNAL SYNTHESIS
+                COLOR PIXEL SWARM &amp; CRT SIGNAL SYNTHESIS
               </p>
             </div>
           </div>
@@ -220,7 +232,6 @@ export function App() {
         </header>
       )}
 
-      {/* Main Studio Workspace */}
       <main
         className={
           isFullscreen
@@ -228,7 +239,6 @@ export function App() {
             : 'mx-auto flex w-full max-w-[1360px] flex-col items-center gap-6 px-4 pt-2 pb-10 sm:px-8 lg:flex-row lg:items-start lg:justify-center lg:gap-8'
         }
       >
-        {/* Portrait Stage */}
         <div
           ref={stageRef}
           className={`flex w-full flex-col items-center justify-center ${
@@ -281,7 +291,6 @@ export function App() {
           )}
         </div>
 
-        {/* Interactive Controls Dock */}
         {!isFullscreen && !showIntro && (
           <motion.div
             initial={{ opacity: 0, x: 14 }}
@@ -293,6 +302,7 @@ export function App() {
               settings={settings}
               isCustomImage={isCustomImage}
               onUpdateSettings={handleUpdateSettings}
+              onSelectMode={handleSelectMode}
               onSelectRevealEffect={handleSelectRevealEffect}
               onUploadFile={handleUploadFile}
               onResetSample={handleResetSample}

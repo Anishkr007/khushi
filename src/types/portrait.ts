@@ -1,8 +1,8 @@
-export type CharacterMode = 'binary' | 'ascii';
+export type CharacterMode = 'drone' | 'binary' | 'ascii';
 
-export type ColorThemeId = 'mono' | 'green' | 'blue';
+export type ColorThemeId = 'color' | 'mono' | 'green' | 'blue';
 
-export type RevealEffect = 'matrix' | 'scanline' | 'quantum' | 'radial';
+export type RevealEffect = 'swarm' | 'matrix' | 'scanline' | 'quantum' | 'radial';
 
 export interface ThemePalette {
   id: ColorThemeId;
@@ -16,7 +16,7 @@ export interface ThemePalette {
 }
 
 export interface PortraitSettings {
-  density: number; // Columns count, e.g. 60 to 230
+  density: number; // Columns count, e.g. 50 to 230
   brightness: number; // -50 to +50
   contrast: number; // 0.5 to 2.0
   mode: CharacterMode;
@@ -29,16 +29,20 @@ export interface PortraitSettings {
 
 export interface CellData {
   lum: number; // Normalized 0..1 after brightness/contrast/edge boost
+  r: number; // 0..255 true pixel red (adjusted for brightness/contrast/vibrance)
+  g: number; // 0..255 true pixel green
+  b: number; // 0..255 true pixel blue
   baseChar: string;
   altChar: string;
   weight: 300 | 400 | 600 | 700;
   phase: number; // Deterministic 0..1 phase for reveal & flicker
-  bucket: number; // Quantized tonal bucket 0..23 for fast rendering
+  bucket: number; // Quantized tonal bucket 0..23 for fast monochrome rendering
 }
 
 export interface PortraitGrid {
   cols: number;
   rows: number;
   aspectRatio: number; // source width / height
+  mode: CharacterMode;
   cells: CellData[];
 }
