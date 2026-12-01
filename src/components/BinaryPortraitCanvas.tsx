@@ -500,16 +500,22 @@ export function BinaryPortraitCanvas({
             const [r, g, b] = getCellRgb(cell, theme);
             const coreR = Math.max(0.9, cellW * (0.21 + cell.lum * 0.22));
             if (state.bright) {
-              ctx.fillStyle = `rgba(255,255,255,0.45)`;
+              ctx.save();
+              ctx.globalCompositeOperation = 'lighter';
+              ctx.fillStyle = `rgba(${r},${g},${b},0.32)`;
               ctx.beginPath();
-              ctx.arc(px, py, coreR * 0.7, 0, Math.PI * 2);
+              ctx.arc(px, py, coreR * 1.9, 0, Math.PI * 2);
               ctx.fill();
-            } else {
-              ctx.fillStyle = '#000000';
-              ctx.fillRect(x * cellW, y * cellH, cellW + 0.5, cellH + 0.5);
-              ctx.fillStyle = `rgba(${r},${g},${b},0.45)`;
+              ctx.fillStyle = `rgba(255,255,255,0.42)`;
               ctx.beginPath();
-              ctx.arc(px, py, coreR * 0.85, 0, Math.PI * 2);
+              ctx.arc(px, py, coreR * 0.65, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+            } else {
+              // Gentle dim without hard black square cutout
+              ctx.fillStyle = `rgba(0,0,0,0.42)`;
+              ctx.beginPath();
+              ctx.arc(px, py, coreR * 0.95, 0, Math.PI * 2);
               ctx.fill();
             }
           } else {
